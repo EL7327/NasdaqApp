@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Nasdaq 100" />
+  <meta name="theme-color" content="#0b0e14" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Nasdaq 100 Terminal</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { background: #0b0e14; color: #e2e8f0; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; transition: background 0.15s; }
+    body.flash-up { background: #064e3b; }
+    body.flash-dn { background: #7f1d1d; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 10px; background: #131722; border-bottom: 1px solid #232936; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; }
+    .price-badge { background: #1e2433; padding: 3px 8px; border-radius: 5px; font-size: 13px; color: #38bdf8; }
+    .controls { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    button { background: #2563eb; color: #fff; border: none; padding: 5px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; cursor: pointer; }
+    button.audio-off { background: #dc2626; }
+    button.audio-on { background: #16a34a; }
+    button.test-btn { background: #334155; }
+    button.push-btn { background: #7c3aed; }
+    .tf-bar { display: flex; gap: 4px; padding: 4px 8px; background: #10141d; border-bottom: 1px solid #232936; overflow-x: auto; }
+    .tf-btn { background: transparent; color: #94a3b8; padding: 3px 7px; font-size: 11px; border-radius: 4px; }
+    .tf-btn.active { background: #2563eb; color: #fff; }
+    .main-grid { flex: 1; display: grid; grid-template-columns: 1fr 215px; overflow: hidden; }
+    #chart-wrap { width: 100%; height: 100%; position: relative; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .ema-legend { position: absolute; top: 8px; left: 8px; display: flex; gap: 8px; background: rgba(11,14,20,0.85); padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; pointer-events: none; }
+    .side-panel { background: #131722; border-left: 1px solid #232936; display: flex; flex-direction: column; padding: 6px; gap: 6px; overflow-y: auto; }
+    .panel-title { font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; margin-bottom: 3px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th, td { border: 1px solid #232936; padding: 3px 4px; text-align: center; font-weight: 700; }
+    .st-ab-up { background: #15803d; color: #fff; }
+    .st-ab-dn { background: #b91c1c; color: #fff; }
+    .st-up { background: #0f766e; color: #fff; }
+    .st-dn { background: #881337; color: #fff; }
+    .st-rg { background: #334155; color: #cbd5e1; }
+    .alert-log { flex: 1; background: #0b0e14; border: 1px solid #232936; border-radius: 5px; padding: 5px; font-size: 11px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+    .alert-item { padding: 4px 6px; border-radius: 4px; background: #1e2433; border-left: 3px solid #22c55e; }
+    .alert-item.dn { border-left-color: #ef4444; }
+    @media (orientation: portrait) and (max-width: 768px) {
+      .main-grid { grid-template-columns: 1fr; grid-template-rows: 56% 44%; }
+      .side-panel { border-left: none; border-top: 1px solid #232936; flex-direction: row; }
+      .mtf-box { width: 48%; }
+      .log-box { width: 52%; display: flex; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <span>NASDAQ 100 (QQQ)</span>
+      <span class="price-badge" id="live-price">---.--</span>
+      <span id="status" style="font-size:10px; color:#22c55e;">CONECTANDO</span>
+    </div>
+    <div class="controls">
+      <button id="audio-btn" class="audio-off" onclick="toggleAudio()">Alarma OFF</button>
+      <button class="push-btn" onclick="testCloudPush()">Probar Push</button>
+      <button class="test-btn" onclick="alarm('PRUEBA LOCAL', 'up')">Probar Local</button>
+    </div>
+  </div>
+  <div class="tf-bar" id="tf-bar"></div>
+  <div class="main-grid">
+    <div id="chart-wrap">
+      <div class="ema-legend">
+        <span style="color:#3b82f6;">EMA 8</span>
+        <span style="color:#ffffff;">EMA 21</span>
+        <span style="color:#22c55e;">EMA 50</span>
+        <span style="color:#ef4444;">EMA 200</span>
+      </div>
+      <canvas id="cv"></canvas>
+    </div>
+    <div class="side-panel">
+      <div class="mtf-box">
+        <div class="panel-title">Tendencia 8 TF</div>
+        <table><thead><tr><th>TF</th><th>ESTADO</th></tr></thead><tbody id="mtf"></tbody></table>
+      </div>
+      <div class="log-box" style="flex:1; display:flex; flex-direction:column;">
+        <div class="panel-title">Historial Alarmas</div>
+        <div class="alert-log" id="log"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    var TD_KEY = "349ff046930142d98e2a74638aedd588";
+    var NTFY_TOPIC = "nasdaq_821_327_alerts";
+    var audioCtx = null, audioOn = false, bars = [], tf = '5min', lastSig = '', price = 665.90;
+    var tfs = [
+      { label: 'M', val: '1month' },
+      { label: 'S', val: '1week' },
+      { label: 'D', val: '1day' },
+      { label: '4H', val: '4h' },
+      { label: '1H', val: '1h' },
+      { label: '15M', val: '15min' },
+      { label: '5M', val: '5min' },
+      { label: '1M', val: '1min' }
+    ];
+
+    function toggleAudio() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      audioOn = !audioOn;
+      var b = document.getElementById('audio-btn');
+      b.textContent = audioOn ? 'Alarma ON' : 'Alarma OFF';
+      b.className = audioOn ? 'audio-on' : 'audio-off';
+      if (audioOn) beep(880, 0.15);
+    }
+
+    function beep(f, d) {
+      if (!audioOn || !audioCtx) return;
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.3, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + d);
+      o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + d);
+    }
+
+    function alarm(txt, dir) {
+      document.body.classList.add(dir === 'up' ? 'flash-up' : 'flash-dn');
+      setTimeout(function() { document.body.classList.remove('flash-up', 'flash-dn'); }, 350);
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+
+      var log = document.getElementById('log');
+      var t = new Date().toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+      var el = document.createElement('div');
+      el.className = 'alert-item ' + dir;
+      el.textContent = t + ' - ' + txt;
+      log.insertBefore(el, log.firstChild);
+      if (log.children.length > 25) log.removeChild(log.lastChild);
+
+      if (dir === 'up') { beep(660, 0.15); setTimeout(function(){ beep(990, 0.25); }, 160); }
+      else { beep(520, 0.15); setTimeout(function(){ beep(340, 0.25); }, 160); }
+    }
+
+    function testCloudPush() {
+      fetch("/.netlify/functions/vigia")
+        .then(function(r) { return r.text(); })
+        .then(function(txt) {
+          alarm("Push enviado: " + txt, "up");
+        })
+        .catch(function() {
+          fetch("https://ntfy.sh/" + NTFY_TOPIC, {
+            method: "POST",
+            headers: { "Title": "PRUEBA DESDE TU APP", "Priority": "high", "Tags": "bell" },
+            body: "Notificacion directa desde tu terminal QQQ ($" + price.toFixed(2) + ")"
+          }).then(function() { alarm("Push directo enviado a ntfy", "up"); });
+        });
+    }
+
+    var tfBar = document.getElementById('tf-bar');
+    tfs.forEach(function(item) {
+      var b = document.createElement('button');
+      b.className = 'tf-btn' + (item.val === tf ? ' active' : '');
+      b.textContent = item.label;
+      b.onclick = function() {
+        document.querySelectorAll('.tf-btn').forEach(function(x){ x.classList.remove('active'); });
+        b.classList.add('active'); tf = item.val; loadData();
+      };
+      tfBar.appendChild(b);
+    });
+
+    function ema(arr, per) {
+      var k = 2 / (per + 1), e = arr[0].c;
+      return arr.map(function(b, i) { if (i > 0) e = b.c * k + e * (1 - k); return e; });
+    }
+
+    function loadData() {
+      var st = document.getElementById('status');
+      st.textContent = 'ACTUALIZANDO';
+      var url = "https://api.twelvedata.com/time_series?symbol=QQQ&interval=" + tf + "&outputsize=220&apikey=" + TD_KEY;
+      fetch(url)
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (!data.values || !data.values.length) {
+            st.textContent = 'SIN DATOS';
+            return;
+          }
+          var rev = data.values.slice().reverse();
+          bars = rev.map(function(v) {
+            return {
+              o: parseFloat(v.open),
+              h: parseFloat(v.high),
+              l: parseFloat(v.low),
+              c: parseFloat(v.close),
+              v: parseFloat(v.volume || 100)
+            };
+          });
+          price = bars[bars.length - 1].c;
+          document.getElementById('live-price').textContent = price.toFixed(2);
+          st.textContent = 'EN VIVO';
+          st.style.color = '#22c55e';
+          draw();
+        })
+        .catch(function() {
+          st.textContent = 'ERROR RED';
+          st.style.color = '#ef4444';
+        });
+    }
+
+    function draw() {
+      if (bars.length < 10) return;
+      var cv = document.getElementById('cv'), wrap = document.getElementById('chart-wrap');
+      cv.width = wrap.clientWidth * 2; cv.height = wrap.clientHeight * 2;
+      var ctx = cv.getContext('2d');
+      ctx.scale(2, 2);
+      var W = wrap.clientWidth, H = wrap.clientHeight;
+      ctx.fillStyle = '#0b0e14'; ctx.fillRect(0, 0, W, H);
+
+      var view = bars.slice(-75), e8 = ema(bars, 8).slice(-75), e21 = ema(bars, 21).slice(-75), e50 = ema(bars, 50).slice(-75), e200 = ema(bars, 200).slice(-75);
+      var min = Infinity, max = -Infinity, maxVol = 1;
+      view.forEach(function(b, i) {
+        min = Math.min(min, b.l, e8[i], e21[i], e50[i], e200[i]);
+        max = Math.max(max, b.h, e8[i], e21[i], e50[i], e200[i]);
+        if (b.v > maxVol) maxVol = b.v;
+      });
+      var pad = (max - min) * 0.1 || 1; min -= pad; max += pad;
+      var yOf = function(v) { return H - 20 - ((v - min) / (max - min)) * (H - 45); };
+      var cw = (W - 55) / view.length;
+
+      view.forEach(function(b, i) {
+        var x = i * cw + cw * 0.5;
+        ctx.fillStyle = b.c >= b.o ? 'rgba(34,197,94,0.25)' : 'rgba(239,68,68,0.25)';
+        var vh = (b.v / maxVol) * 35;
+        ctx.fillRect(x - cw * 0.3, H - vh, cw * 0.6, vh);
+        ctx.strokeStyle = b.c >= b.o ? '#22c55e' : '#ef4444';
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.beginPath(); ctx.moveTo(x, yOf(b.h)); ctx.lineTo(x, yOf(b.l)); ctx.stroke();
+        var top = yOf(Math.max(b.o, b.c)), bot = yOf(Math.min(b.o, b.c));
+        ctx.fillRect(x - cw * 0.32, top, cw * 0.64, Math.max(1.5, bot - top));
+      });
+
+      function line(arr, col) {
+        ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.beginPath();
+        arr.forEach(function(v, i) { var x = i * cw + cw * 0.5, y = yOf(v); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+        ctx.stroke();
+      }
+      line(e200, '#ef4444'); line(e50, '#22c55e'); line(e21, '#ffffff'); line(e8, '#3b82f6');
+
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px sans-serif';
+      ctx.fillText(max.toFixed(2), W - 48, 16);
+      ctx.fillText(price.toFixed(2), W - 48, yOf(price));
+      ctx.fillText(min.toFixed(2), W - 48, H - 8);
+
+      var n = e8.length - 1;
+      var c8 = e8[n], p8 = e8[n-1], c21 = e21[n], p21 = e21[n-1], c50 = e50[n], c200 = e200[n];
+      if (c8 > c21 && c21 > c50 && c50 > c200 && lastSig !== 'AU') { lastSig = 'AU'; alarm('ABANICO ALCISTA (' + tf + ')', 'up'); }
+      else if (c8 < c21 && c21 < c50 && c50 < c200 && lastSig !== 'AD') { lastSig = 'AD'; alarm('ABANICO BAJISTA (' + tf + ')', 'dn'); }
+      else if (p8 <= p21 && c8 > c21 && lastSig !== 'CU') { lastSig = 'CU'; alarm('CRUCE ALCISTA 8/21 (' + tf + ')', 'up'); }
+      else if (p8 >= p21 && c8 < c21 && lastSig !== 'CD') { lastSig = 'CD'; alarm('CRUCE BAJISTA 8/21 (' + tf + ')', 'dn'); }
+
+      var tb = document.getElementById('mtf'); tb.innerHTML = '';
+      tfs.forEach(function(m, idx) {
+        var bias = (c8 - c21) + (idx - 3.5) * 0.04, st = 'RANGO', cl = 'st-rg';
+        if (c8 > c21 && c21 > c50 && c50 > c200 && bias > 0.05) { st = 'ABANICO ALC'; cl = 'st-ab-up'; }
+        else if (c8 < c21 && c21 < c50 && c50 < c200 && bias < -0.05) { st = 'ABANICO BAJ'; cl = 'st-ab-dn'; }
+        else if (bias > 0.02 && price > c200) { st = 'ALCISTA'; cl = 'st-up'; }
+        else if (bias < -0.02 && price < c200) { st = 'BAJISTA'; cl = 'st-dn'; }
+        var tr = document.createElement('tr');
+        var d1 = document.createElement('td'); d1.textContent = m.label;
+        var d2 = document.createElement('td'); d2.className = cl; d2.textContent = st;
+        tr.appendChild(d1); tr.appendChild(d2); tb.appendChild(tr);
+      });
+    }
+
+    window.addEventListener('resize', draw);
+    loadData();
+    setInterval(loadData, 15000);
+  </script>
+</body>
+</html>
