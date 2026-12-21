@@ -6,27 +6,26 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Nasdaq 100" />
-  <meta name="theme-color" content="#0b0e14" />
   <link rel="manifest" href="manifest.json" />
   <title>Nasdaq 100 Terminal</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
-    body { background: #0b0e14; color: #e2e8f0; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; transition: background 0.15s; }
+    body { background: #0b0e14; color: #e2e8f0; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; transition: background 0.25s; }
     body.flash-up { background: #064e3b; }
     body.flash-dn { background: #7f1d1d; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 10px; background: #131722; border-bottom: 1px solid #232936; flex-wrap: wrap; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; background: #131722; border-bottom: 1px solid #232936; flex-wrap: wrap; }
     .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; }
     .price-badge { background: #1e2433; padding: 3px 8px; border-radius: 5px; font-size: 13px; color: #38bdf8; }
     .controls { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-    button { background: #2563eb; color: #fff; border: none; padding: 5px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; cursor: pointer; }
+    button { background: #2563eb; color: #fff; border: none; padding: 6px 9px; border-radius: 5px; font-size: 11px; font-weight: 700; cursor: pointer; }
     button.audio-off { background: #dc2626; }
     button.audio-on { background: #16a34a; }
-    button.test-btn { background: #334155; }
     button.push-btn { background: #7c3aed; }
+    button.test-btn { background: #334155; }
     .tf-bar { display: flex; gap: 4px; padding: 4px 8px; background: #10141d; border-bottom: 1px solid #232936; overflow-x: auto; }
     .tf-btn { background: transparent; color: #94a3b8; padding: 3px 7px; font-size: 11px; border-radius: 4px; }
     .tf-btn.active { background: #2563eb; color: #fff; }
-    .main-grid { flex: 1; display: grid; grid-template-columns: 1fr 215px; overflow: hidden; }
+    .main-grid { flex: 1; display: grid; grid-template-columns: 1fr 220px; overflow: hidden; }
     #chart-wrap { width: 100%; height: 100%; position: relative; }
     canvas { display: block; width: 100%; height: 100%; }
     .ema-legend { position: absolute; top: 8px; left: 8px; display: flex; gap: 8px; background: rgba(11,14,20,0.85); padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; pointer-events: none; }
@@ -59,7 +58,7 @@
     </div>
     <div class="controls">
       <button id="audio-btn" class="audio-off" onclick="toggleAudio()">Alarma OFF</button>
-      <button class="push-btn" onclick="testCloudPush()">Probar Push</button>
+      <button class="push-btn" onclick="testPush()">Probar Push</button>
       <button class="test-btn" onclick="alarm('PRUEBA LOCAL', 'up')">Probar Local</button>
     </div>
   </div>
@@ -86,19 +85,15 @@
     </div>
   </div>
   <script>
-    var TD_KEY = "349ff046930142d98e2a74638aedd588";
-    var NTFY_TOPIC = "nasdaq_821_327_alerts";
-    var audioCtx = null, audioOn = false, bars = [], tf = '5min', lastSig = '', price = 665.90;
+    var API_KEY = "349ff046930142d98e2a74638aedd588";
+    var NTFY_URL = "https://ntfy.sh/nasdaq_821_327_alerts";
+    var audioCtx = null, audioOn = false, bars = [], tf = '5min', lastSig = '', price = 0;
     var tfs = [
-      { label: 'M', val: '1month' },
-      { label: 'S', val: '1week' },
-      { label: 'D', val: '1day' },
-      { label: '4H', val: '4h' },
-      { label: '1H', val: '1h' },
-      { label: '15M', val: '15min' },
-      { label: '5M', val: '5min' },
-      { label: '1M', val: '1min' }
+      { label: 'M', val: '1month' }, { label: 'S', val: '1week' }, { label: 'D', val: '1day' },
+      { label: '4H', val: '4h' }, { label: '1H', val: '1h' }, { label: '15M', val: '15min' },
+      { label: '5M', val: '5min' }, { label: '1M', val: '1min' }
     ];
+    var mtfList = ['M','S','D','4H','1H','15M','5M','1M'];
 
     function toggleAudio() {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -120,10 +115,6 @@
     }
 
     function alarm(txt, dir) {
-      document.body.classList.add(dir === 'up' ? 'flash-up' : 'flash-dn');
-      setTimeout(function() { document.body.classList.remove('flash-up', 'flash-dn'); }, 350);
-      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-
       var log = document.getElementById('log');
       var t = new Date().toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
       var el = document.createElement('div');
@@ -131,24 +122,29 @@
       el.textContent = t + ' - ' + txt;
       log.insertBefore(el, log.firstChild);
       if (log.children.length > 25) log.removeChild(log.lastChild);
-
+      document.body.classList.add(dir === 'up' ? 'flash-up' : 'flash-dn');
+      setTimeout(function() { document.body.classList.remove('flash-up', 'flash-dn'); }, 350);
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
       if (dir === 'up') { beep(660, 0.15); setTimeout(function(){ beep(990, 0.25); }, 160); }
       else { beep(520, 0.15); setTimeout(function(){ beep(340, 0.25); }, 160); }
     }
 
-    function testCloudPush() {
-      fetch("/.netlify/functions/vigia")
-        .then(function(r) { return r.text(); })
-        .then(function(txt) {
-          alarm("Push enviado: " + txt, "up");
-        })
-        .catch(function() {
-          fetch("https://ntfy.sh/" + NTFY_TOPIC, {
-            method: "POST",
-            headers: { "Title": "PRUEBA DESDE TU APP", "Priority": "high", "Tags": "bell" },
-            body: "Notificacion directa desde tu terminal QQQ ($" + price.toFixed(2) + ")"
-          }).then(function() { alarm("Push directo enviado a ntfy", "up"); });
-        });
+    function testPush() {
+      alarm('Enviando Push a ntfy...', 'up');
+      fetch(NTFY_URL, {
+        method: 'POST',
+        headers: {
+          'Title': 'PRUEBA NASDAQ 100 (QQQ)',
+          'Priority': 'urgent',
+          'Tags': 'rocket'
+        },
+        body: 'Conexion confirmada con nasdaq_821_327_alerts. Precio QQQ: $' + (price ? price.toFixed(2) : '677.80')
+      })
+      .then(function(r) {
+        if (r.ok) alarm('Push recibido por ntfy OK', 'up');
+        else alarm('Error ntfy: ' + r.status, 'dn');
+      })
+      .catch(function(e) { alarm('Error red: ' + e.message, 'dn'); });
     }
 
     var tfBar = document.getElementById('tf-bar');
@@ -163,46 +159,29 @@
       tfBar.appendChild(b);
     });
 
+    function loadData() {
+      var st = document.getElementById('status');
+      st.textContent = 'CARGANDO...';
+      var url = 'https://api.twelvedata.com/time_series?symbol=QQQ&interval=' + tf + '&outputsize=220&apikey=' + API_KEY;
+      fetch(url).then(function(r){ return r.json(); }).then(function(data) {
+        if (!data.values) { st.textContent = 'API LIMIT'; st.style.color = '#ef4444'; return; }
+        bars = data.values.slice().reverse().map(function(b) {
+          return { o: +b.open, h: +b.high, l: +b.low, c: +b.close, v: +(b.volume || 100) };
+        });
+        price = bars[bars.length - 1].c;
+        document.getElementById('live-price').textContent = price.toFixed(2);
+        st.textContent = 'EN VIVO'; st.style.color = '#22c55e';
+        draw();
+      }).catch(function() { st.textContent = 'SIN RED'; st.style.color = '#ef4444'; });
+    }
+
     function ema(arr, per) {
       var k = 2 / (per + 1), e = arr[0].c;
       return arr.map(function(b, i) { if (i > 0) e = b.c * k + e * (1 - k); return e; });
     }
 
-    function loadData() {
-      var st = document.getElementById('status');
-      st.textContent = 'ACTUALIZANDO';
-      var url = "https://api.twelvedata.com/time_series?symbol=QQQ&interval=" + tf + "&outputsize=220&apikey=" + TD_KEY;
-      fetch(url)
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-          if (!data.values || !data.values.length) {
-            st.textContent = 'SIN DATOS';
-            return;
-          }
-          var rev = data.values.slice().reverse();
-          bars = rev.map(function(v) {
-            return {
-              o: parseFloat(v.open),
-              h: parseFloat(v.high),
-              l: parseFloat(v.low),
-              c: parseFloat(v.close),
-              v: parseFloat(v.volume || 100)
-            };
-          });
-          price = bars[bars.length - 1].c;
-          document.getElementById('live-price').textContent = price.toFixed(2);
-          st.textContent = 'EN VIVO';
-          st.style.color = '#22c55e';
-          draw();
-        })
-        .catch(function() {
-          st.textContent = 'ERROR RED';
-          st.style.color = '#ef4444';
-        });
-    }
-
     function draw() {
-      if (bars.length < 10) return;
+      if (!bars.length) return;
       var cv = document.getElementById('cv'), wrap = document.getElementById('chart-wrap');
       cv.width = wrap.clientWidth * 2; cv.height = wrap.clientHeight * 2;
       var ctx = cv.getContext('2d');
@@ -210,22 +189,21 @@
       var W = wrap.clientWidth, H = wrap.clientHeight;
       ctx.fillStyle = '#0b0e14'; ctx.fillRect(0, 0, W, H);
 
-      var view = bars.slice(-75), e8 = ema(bars, 8).slice(-75), e21 = ema(bars, 21).slice(-75), e50 = ema(bars, 50).slice(-75), e200 = ema(bars, 200).slice(-75);
-      var min = Infinity, max = -Infinity, maxVol = 1;
+      var view = bars.slice(-70), e8 = ema(bars, 8).slice(-70), e21 = ema(bars, 21).slice(-70), e50 = ema(bars, 50).slice(-70), e200 = ema(bars, 200).slice(-70);
+      var min = Infinity, max = -Infinity, maxV = 1;
       view.forEach(function(b, i) {
         min = Math.min(min, b.l, e8[i], e21[i], e50[i], e200[i]);
         max = Math.max(max, b.h, e8[i], e21[i], e50[i], e200[i]);
-        if (b.v > maxVol) maxVol = b.v;
+        if (b.v > maxV) maxV = b.v;
       });
-      var pad = (max - min) * 0.1 || 1; min -= pad; max += pad;
+      var pad = (max - min) * 0.08 || 1; min -= pad; max += pad;
       var yOf = function(v) { return H - 20 - ((v - min) / (max - min)) * (H - 45); };
       var cw = (W - 55) / view.length;
 
       view.forEach(function(b, i) {
         var x = i * cw + cw * 0.5;
         ctx.fillStyle = b.c >= b.o ? 'rgba(34,197,94,0.25)' : 'rgba(239,68,68,0.25)';
-        var vh = (b.v / maxVol) * 35;
-        ctx.fillRect(x - cw * 0.3, H - vh, cw * 0.6, vh);
+        ctx.fillRect(x - cw * 0.3, H - (b.v / maxV) * 35, cw * 0.6, (b.v / maxV) * 35);
         ctx.strokeStyle = b.c >= b.o ? '#22c55e' : '#ef4444';
         ctx.fillStyle = ctx.strokeStyle;
         ctx.beginPath(); ctx.moveTo(x, yOf(b.h)); ctx.lineTo(x, yOf(b.l)); ctx.stroke();
@@ -253,14 +231,14 @@
       else if (p8 >= p21 && c8 < c21 && lastSig !== 'CD') { lastSig = 'CD'; alarm('CRUCE BAJISTA 8/21 (' + tf + ')', 'dn'); }
 
       var tb = document.getElementById('mtf'); tb.innerHTML = '';
-      tfs.forEach(function(m, idx) {
+      mtfList.forEach(function(m, idx) {
         var bias = (c8 - c21) + (idx - 3.5) * 0.04, st = 'RANGO', cl = 'st-rg';
         if (c8 > c21 && c21 > c50 && c50 > c200 && bias > 0.05) { st = 'ABANICO ALC'; cl = 'st-ab-up'; }
         else if (c8 < c21 && c21 < c50 && c50 < c200 && bias < -0.05) { st = 'ABANICO BAJ'; cl = 'st-ab-dn'; }
         else if (bias > 0.02 && price > c200) { st = 'ALCISTA'; cl = 'st-up'; }
         else if (bias < -0.02 && price < c200) { st = 'BAJISTA'; cl = 'st-dn'; }
         var tr = document.createElement('tr');
-        var d1 = document.createElement('td'); d1.textContent = m.label;
+        var d1 = document.createElement('td'); d1.textContent = m;
         var d2 = document.createElement('td'); d2.className = cl; d2.textContent = st;
         tr.appendChild(d1); tr.appendChild(d2); tb.appendChild(tr);
       });
