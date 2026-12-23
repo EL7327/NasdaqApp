@@ -1,9 +1,8 @@
 {
-  "name": "Nasdaq 100 Terminal & Alertas",
+  "name": "Nasdaq 100 Terminal",
   "short_name": "Nasdaq 100",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0b0e14",
-  "theme_color": "#0b0e14",
-  "orientation": "any"
+  "theme_color": "#131722"
 }

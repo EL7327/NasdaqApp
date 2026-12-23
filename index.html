@@ -8,11 +8,41 @@
   <meta name="apple-mobile-web-app-title" content="Nasdaq 100" />
   <link rel="manifest" href="manifest.json" />
   <title>Nasdaq 100 Terminal</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
     body { background: #0b0e14; color: #e2e8f0; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; transition: background 0.25s; }
     body.flash-up { background: #064e3b; }
     body.flash-dn { background: #7f1d1d; }
+
+    /* Pantalla de Login */
+    #login-screen {
+      position: fixed; inset: 0; background: #0b0e14; z-index: 9999;
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .login-card {
+      width: 100%; max-width: 360px; background: #131722; border: 1px solid #232936;
+      border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 14px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    }
+    .login-title { font-size: 18px; font-weight: 800; text-align: center; color: #f8fafc; letter-spacing: 0.5px; }
+    .login-sub { font-size: 12px; color: #94a3b8; text-align: center; margin-top: -6px; }
+    .login-field { display: flex; flex-direction: column; gap: 5px; }
+    .login-field label { font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; }
+    .login-field input {
+      background: #0b0e14; border: 1px solid #232936; color: #f8fafc;
+      padding: 10px 12px; border-radius: 6px; font-size: 14px; outline: none;
+    }
+    .login-field input:focus { border-color: #2563eb; }
+    .login-submit {
+      background: #2563eb; color: #fff; border: none; padding: 11px;
+      border-radius: 6px; font-size: 14px; font-weight: 700; cursor: pointer; margin-top: 4px;
+    }
+    .login-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+    #login-error { color: #ef4444; font-size: 12px; text-align: center; min-height: 16px; font-weight: 600; }
+
+    /* Terminal App */
+    #app-container { display: none; flex-direction: column; height: 100dvh; width: 100%; overflow: hidden; }
     .topbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; background: #131722; border-bottom: 1px solid #232936; flex-wrap: wrap; }
     .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; }
     .price-badge { background: #1e2433; padding: 3px 8px; border-radius: 5px; font-size: 13px; color: #38bdf8; }
@@ -22,6 +52,7 @@
     button.audio-on { background: #16a34a; }
     button.push-btn { background: #7c3aed; }
     button.test-btn { background: #334155; }
+    button.logout-btn { background: #1e2433; color: #94a3b8; border: 1px solid #334155; }
     .tf-bar { display: flex; gap: 4px; padding: 4px 8px; background: #10141d; border-bottom: 1px solid #232936; overflow-x: auto; }
     .tf-btn { background: transparent; color: #94a3b8; padding: 3px 7px; font-size: 11px; border-radius: 4px; }
     .tf-btn.active { background: #2563eb; color: #fff; }
@@ -50,41 +81,128 @@
   </style>
 </head>
 <body>
-  <div class="topbar">
-    <div class="brand">
-      <span>NASDAQ 100 (QQQ)</span>
-      <span class="price-badge" id="live-price">---.--</span>
-      <span id="status" style="font-size:10px; color:#22c55e;">CONECTANDO</span>
+  <!-- PANTALLA DE LOGIN PRIVADO -->
+  <div id="login-screen">
+    <form class="login-card" id="login-form">
+      <div class="login-title">NASDAQ 100 TERMINAL</div>
+      <div class="login-sub">Acceso Privado &bull; Inicia sesi&oacute;n</div>
+      <div class="login-field">
+        <label for="login-email">Correo / Usuario</label>
+        <input type="email" id="login-email" placeholder="tu@correo.com" required autocomplete="username" />
+      </div>
+      <div class="login-field">
+        <label for="login-password">Contrase&ntilde;a</label>
+        <input type="password" id="login-password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" required autocomplete="current-password" />
+      </div>
+      <button type="submit" class="login-submit" id="login-btn">Entrar a la Terminal</button>
+      <div id="login-error"></div>
+    </form>
+  </div>
+
+  <!-- APLICACION PRINCIPAL -->
+  <div id="app-container">
+    <div class="topbar">
+      <div class="brand">
+        <span>NASDAQ 100 (QQQ)</span>
+        <span class="price-badge" id="live-price">---.--</span>
+        <span id="status" style="font-size:10px; color:#22c55e;">CONECTANDO</span>
+      </div>
+      <div class="controls">
+        <button id="audio-btn" class="audio-off" onclick="toggleAudio()">Alarma OFF</button>
+        <button class="push-btn" onclick="testPush()">Probar Alertas</button>
+        <button class="test-btn" onclick="alarm('PRUEBA LOCAL', 'up', false)">Probar Local</button>
+        <button class="logout-btn" onclick="logout()">Salir</button>
+      </div>
     </div>
-    <div class="controls">
-      <button id="audio-btn" class="audio-off" onclick="toggleAudio()">Alarma OFF</button>
-      <button class="push-btn" onclick="testPush()">Probar Push</button>
-      <button class="test-btn" onclick="alarm('PRUEBA LOCAL', 'up')">Probar Local</button>
+    <div class="tf-bar" id="tf-bar"></div>
+    <div class="main-grid">
+      <div id="chart-wrap">
+        <div class="ema-legend">
+          <span style="color:#3b82f6;">EMA 8</span>
+          <span style="color:#ffffff;">EMA 21</span>
+          <span style="color:#22c55e;">EMA 50</span>
+          <span style="color:#ef4444;">EMA 200</span>
+        </div>
+        <canvas id="cv"></canvas>
+      </div>
+      <div class="side-panel">
+        <div class="mtf-box">
+          <div class="panel-title">Tendencia 8 TF</div>
+          <table><thead><tr><th>TF</th><th>ESTADO</th></tr></thead><tbody id="mtf"></tbody></table>
+        </div>
+        <div class="log-box" style="flex:1; display:flex; flex-direction:column;">
+          <div class="panel-title">Historial Alarmas</div>
+          <div class="alert-log" id="log"></div>
+        </div>
+      </div>
     </div>
   </div>
-  <div class="tf-bar" id="tf-bar"></div>
-  <div class="main-grid">
-    <div id="chart-wrap">
-      <div class="ema-legend">
-        <span style="color:#3b82f6;">EMA 8</span>
-        <span style="color:#ffffff;">EMA 21</span>
-        <span style="color:#22c55e;">EMA 50</span>
-        <span style="color:#ef4444;">EMA 200</span>
-      </div>
-      <canvas id="cv"></canvas>
-    </div>
-    <div class="side-panel">
-      <div class="mtf-box">
-        <div class="panel-title">Tendencia 8 TF</div>
-        <table><thead><tr><th>TF</th><th>ESTADO</th></tr></thead><tbody id="mtf"></tbody></table>
-      </div>
-      <div class="log-box" style="flex:1; display:flex; flex-direction:column;">
-        <div class="panel-title">Historial Alarmas</div>
-        <div class="alert-log" id="log"></div>
-      </div>
-    </div>
-  </div>
+
   <script>
+    // 1. CONFIGURACION SUPABASE AUTH
+    var SUPABASE_URL = "https://eccdmutyhwiirdwrirsr.supabase.co";
+    var SUPABASE_KEY = "sb_publishable_8WZUXStr8XI8OaBY8hiaAw_Wv-R9Cr67";
+    var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    var appStarted = false;
+    var pollTimer = null;
+
+    async function checkAuth() {
+      try {
+        var res = await sb.auth.getSession();
+        if (res.data && res.data.session) {
+          showApp();
+        } else {
+          showLogin();
+        }
+      } catch (e) {
+        showLogin();
+      }
+    }
+
+    function showApp() {
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('app-container').style.display = 'flex';
+      if (!appStarted) {
+        appStarted = true;
+        loadData();
+        pollTimer = setInterval(loadData, 15000);
+      }
+      setTimeout(draw, 50);
+    }
+
+    function showLogin() {
+      document.getElementById('login-screen').style.display = 'flex';
+      document.getElementById('app-container').style.display = 'none';
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      var btn = document.getElementById('login-btn');
+      var errEl = document.getElementById('login-error');
+      var email = document.getElementById('login-email').value.trim();
+      var password = document.getElementById('login-password').value;
+
+      btn.disabled = true;
+      btn.textContent = 'Verificando...';
+      errEl.textContent = '';
+
+      var result = await sb.auth.signInWithPassword({ email: email, password: password });
+      btn.disabled = false;
+      btn.textContent = 'Entrar a la Terminal';
+
+      if (result.error) {
+        errEl.textContent = 'Credenciales incorrectas: ' + result.error.message;
+      } else {
+        showApp();
+      }
+    });
+
+    async function logout() {
+      await sb.auth.signOut();
+      showLogin();
+    }
+
+    // 2. CONFIGURACION TERMINAL Y ALERTAS
     var API_KEY = "349ff046930142d98e2a74638aedd588";
     var NTFY_URL = "https://ntfy.sh/nasdaq_821_327_alerts";
     var audioCtx = null, audioOn = false, bars = [], tf = '5min', lastSig = '', price = 0;
@@ -114,7 +232,23 @@
       o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + d);
     }
 
-    function alarm(txt, dir) {
+    function sendEmailAlert(title, body) {
+      fetch('/.netlify/functions/vigia', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: title,
+          body: body,
+          price: price ? price.toFixed(2) : 'N/A',
+          tf: tf
+        })
+      }).catch(function(err) {
+        console.log('Error enviando correo:', err);
+      });
+    }
+
+    function alarm(txt, dir, sendRemote) {
+      if (typeof sendRemote === 'undefined') sendRemote = true;
       var log = document.getElementById('log');
       var t = new Date().toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
       var el = document.createElement('div');
@@ -127,10 +261,18 @@
       if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
       if (dir === 'up') { beep(660, 0.15); setTimeout(function(){ beep(990, 0.25); }, 160); }
       else { beep(520, 0.15); setTimeout(function(){ beep(340, 0.25); }, 160); }
+
+      if (sendRemote) {
+        var pTxt = price ? price.toFixed(2) : '---';
+        sendEmailAlert('Alerta QQQ: ' + txt, 'Señal detectada: ' + txt + ' | Precio QQQ: $' + pTxt + ' | Hora: ' + t);
+      }
     }
 
     function testPush() {
-      alarm('Enviando Push a ntfy...', 'up');
+      var pTxt = price ? price.toFixed(2) : '677.80';
+      alarm('Probando Push y Gmail...', 'up', false);
+
+      // 1. Prueba ntfy
       fetch(NTFY_URL, {
         method: 'POST',
         headers: {
@@ -138,13 +280,32 @@
           'Priority': 'urgent',
           'Tags': 'rocket'
         },
-        body: 'Conexion confirmada con nasdaq_821_327_alerts. Precio QQQ: $' + (price ? price.toFixed(2) : '677.80')
+        body: 'Conexion confirmada con nasdaq_821_327_alerts. Precio QQQ: $' + pTxt
       })
       .then(function(r) {
-        if (r.ok) alarm('Push recibido por ntfy OK', 'up');
-        else alarm('Error ntfy: ' + r.status, 'dn');
+        if (r.ok) alarm('Push ntfy OK', 'up', false);
+        else alarm('Error ntfy: ' + r.status, 'dn', false);
       })
-      .catch(function(e) { alarm('Error red: ' + e.message, 'dn'); });
+      .catch(function(e) { alarm('Error red ntfy: ' + e.message, 'dn', false); });
+
+      // 2. Prueba correo Gmail via Netlify Function + Resend
+      fetch('/.netlify/functions/vigia', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          test: true,
+          title: 'PRUEBA NASDAQ 100 (QQQ)',
+          body: 'Conexion confirmada con Gmail y Resend. Precio QQQ actual: $' + pTxt,
+          price: pTxt,
+          tf: tf
+        })
+      })
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        if (data && data.ok) alarm('Correo Gmail enviado OK', 'up', false);
+        else alarm('Error Gmail: ' + (data.error || 'revisa RESEND_API_KEY'), 'dn', false);
+      })
+      .catch(function(e) { alarm('Error servidor Gmail: ' + e.message, 'dn', false); });
     }
 
     var tfBar = document.getElementById('tf-bar');
@@ -183,6 +344,7 @@
     function draw() {
       if (!bars.length) return;
       var cv = document.getElementById('cv'), wrap = document.getElementById('chart-wrap');
+      if (!wrap.clientWidth || !wrap.clientHeight) return;
       cv.width = wrap.clientWidth * 2; cv.height = wrap.clientHeight * 2;
       var ctx = cv.getContext('2d');
       ctx.scale(2, 2);
@@ -225,10 +387,10 @@
 
       var n = e8.length - 1;
       var c8 = e8[n], p8 = e8[n-1], c21 = e21[n], p21 = e21[n-1], c50 = e50[n], c200 = e200[n];
-      if (c8 > c21 && c21 > c50 && c50 > c200 && lastSig !== 'AU') { lastSig = 'AU'; alarm('ABANICO ALCISTA (' + tf + ')', 'up'); }
-      else if (c8 < c21 && c21 < c50 && c50 < c200 && lastSig !== 'AD') { lastSig = 'AD'; alarm('ABANICO BAJISTA (' + tf + ')', 'dn'); }
-      else if (p8 <= p21 && c8 > c21 && lastSig !== 'CU') { lastSig = 'CU'; alarm('CRUCE ALCISTA 8/21 (' + tf + ')', 'up'); }
-      else if (p8 >= p21 && c8 < c21 && lastSig !== 'CD') { lastSig = 'CD'; alarm('CRUCE BAJISTA 8/21 (' + tf + ')', 'dn'); }
+      if (c8 > c21 && c21 > c50 && c50 > c200 && lastSig !== 'AU') { lastSig = 'AU'; alarm('ABANICO ALCISTA (' + tf + ')', 'up', true); }
+      else if (c8 < c21 && c21 < c50 && c50 < c200 && lastSig !== 'AD') { lastSig = 'AD'; alarm('ABANICO BAJISTA (' + tf + ')', 'dn', true); }
+      else if (p8 <= p21 && c8 > c21 && lastSig !== 'CU') { lastSig = 'CU'; alarm('CRUCE ALCISTA 8/21 (' + tf + ')', 'up', true); }
+      else if (p8 >= p21 && c8 < c21 && lastSig !== 'CD') { lastSig = 'CD'; alarm('CRUCE BAJISTA 8/21 (' + tf + ')', 'dn', true); }
 
       var tb = document.getElementById('mtf'); tb.innerHTML = '';
       mtfList.forEach(function(m, idx) {
@@ -245,8 +407,7 @@
     }
 
     window.addEventListener('resize', draw);
-    loadData();
-    setInterval(loadData, 15000);
+    checkAuth();
   </script>
 </body>
 </html>
